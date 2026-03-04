@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dynamic Input Bar — Prototype</title>
+  <style>
+    /* ─── Reset & base ─────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      background: #f3f4f6;
+      color: #111827;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;       /* bar sits at the bottom */
+      padding: 24px 16px;
+      gap: 24px;
+    }
+
+    /* ─── Demo chrome ───────────────────────────────────────────────── */
+    .demo-label {
+      font-size: 12px;
+      color: #6b7280;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      align-self: flex-start;
+    }
+    .demo-log {
+      width: 100%;
+      max-width: 640px;
+      background: #1e1e2e;
+      color: #a6e3a1;
+      font-family: monospace;
+      font-size: 12px;
+      border-radius: 12px;
+      padding: 12px 16px;
+      min-height: 56px;
+      max-height: 120px;
+      overflow-y: auto;
+      line-height: 1.6;
+    }
+    .demo-log p { margin: 0; }
+    .demo-log .ts { color: #6c7086; margin-right: 6px; }
+
+    /* ─── Root container ────────────────────────────────────────────── */
+    .input-bar {
+      /* tokens */
+      --bar-padding-x: 10px;
+      --bar-padding-y: 8px;
+      --gap: 6px;
+      --btn-size: 36px;
+      --bar-radius: 24px;
+      --color-bg: #ffffff;
+      --color-border: #d1d5db;
+      --color-border-focus: #6366f1;
+      --color-text: #111827;
+      --color-placeholder: #9ca3af;
+      --color-submit-bg: #6366f1;
+      --color-submit-disabled-bg: #e5e7eb;
+
+      width: 100%;
+      max-width: 640px;
+
+      display: flex;
+      flex-direction: row;
+      align-items: flex-end;           /* buttons always hug the bottom */
+      gap: var(--gap);
+      padding: var(--bar-padding-y) var(--bar-padding-x);
+
+      background: var(--color-bg);
+      border: 1px solid var(--color-border);
+      border-radius: var(--bar-radius);
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .input-bar.is-focused {
+      border-color: var(--color-border-focus);
+      box-shadow: 0 0 0 3px rgba(99,102,241,.18);
+    }
+
+    /* ─── Buttons (shared) ──────────────────────────────────────────── */
+    .bar-btn {
+      flex: 0 0 auto;
+      width: var(--btn-size);
+      height: var(--btn-size);
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: background 120ms ease, transform 100ms ease, opacity 150ms ease;
+      /* sit at the very bottom of the bar row */
+      align-self: flex-end;
+    }
+    .bar-btn:focus-visible {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: 2px;
+    }
+
+    /* ─── Plus button ───────────────────────────────────────────────── */
+    .btn-plus {
+      background: transparent;
+      color: #6b7280;
+    }
+    .btn-plus:hover { background: rgba(0,0,0,.06); transform: scale(1.05); }
+    .btn-plus:active { transform: scale(0.95); }
+
+    .btn-plus svg { pointer-events: none; }
+
+    /* ─── Textarea wrapper ──────────────────────────────────────────── */
+    .textarea-wrap {
+      flex: 1 1 auto;
+      /* ensures the textarea is always bottom-aligned inside the bar */
+      display: flex;
+      align-items: flex-end;
+    }
+
+    /* ─── Textarea ──────────────────────────────────────────────────── */
+    .input-textarea {
+      width: 100%;
+      min-height: 36px;              /* one line: 20px line-h + 8px*2 padding */
+      max-height: 200px;
+      padding: 8px 4px;
+      border: none;
+      outline: none;
+      background: transparent;
+      resize: none;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 20px;
+      color: var(--color-text);
+      overflow-y: hidden;            /* hidden until max-height hit */
+
+      /* smooth collapse only */
+      transition: height 0ms;        /* no transition on expand (janky) */
+    }
+    .input-textarea.is-shrinking {
+      transition: height 120ms ease-out;
+    }
+    .input-textarea::placeholder { color: var(--color-placeholder); }
+
+    /* ─── Submit button ─────────────────────────────────────────────── */
+    .btn-submit {
+      background: var(--color-submit-bg);
+      color: #fff;
+    }
+    .btn-submit:not([aria-disabled="true"]):hover {
+      filter: brightness(1.10);
+      transform: scale(1.05);
+    }
+    .btn-submit:not([aria-disabled="true"]):active { transform: scale(0.95); }
+    .btn-submit[aria-disabled="true"] {
+      background: var(--color-submit-disabled-bg);
+      color: #9ca3af;
+      cursor: not-allowed;
+      opacity: 0.7;
+    }
+    .btn-submit svg { pointer-events: none; }
+
+    /* ─── Hidden file input ─────────────────────────────────────────── */
+    #file-input { display: none; }
+
+    /* ─── File badge ────────────────────────────────────────────────── */
+    .file-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      background: #ede9fe;
+      color: #4f46e5;
+      border-radius: 99px;
+      padding: 2px 8px;
+      margin: 0 4px 4px 0;
+      line-height: 18px;
+    }
+    .file-badge button {
+      background: none; border: none; cursor: pointer;
+      color: #7c3aed; font-size: 14px; padding: 0;
+      line-height: 1;
+    }
+    .files-preview {
+      display: flex;
+      flex-wrap: wrap;
+      padding: 4px 10px 0;
+    }
+    .files-preview:empty { display: none; }
+
+    /* ─── Responsive ────────────────────────────────────────────────── */
+    @media (max-width: 480px) {
+      .input-bar {
+        --bar-padding-x: 8px;
+        --bar-radius: 16px;
+        --btn-size: 32px;
+      }
+      .input-textarea { font-size: 13px; }
+    }
+
+    /* ─── Dark mode ─────────────────────────────────────────────────── */
+    @media (prefers-color-scheme: dark) {
+      body { background: #111827; }
+      .input-bar {
+        --color-bg: #1e1e2e;
+        --color-border: #3f3f56;
+        --color-text: #f4f4f5;
+        --color-placeholder: #71717a;
+        --color-submit-bg: #818cf8;
+        --color-submit-disabled-bg: #3f3f46;
+      }
+      .btn-plus { color: #a1a1aa; }
+      .demo-label { color: #9ca3af; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ── Activity log ──────────────────────────────────────────── -->
+  <div class="demo-log" id="log" aria-live="polite" aria-label="Activity log">
+    <p><span class="ts">—</span>Waiting for input…</p>
+  </div>
+
+  <p class="demo-label">Dynamic Input Bar</p>
+
+  <!-- ── Hidden file input (outside bar, no layout impact) ─────── -->
+  <input type="file" id="file-input" multiple accept="*/*" aria-hidden="true" />
+
+  <!-- ── Component root ────────────────────────────────────────── -->
+  <div class="input-bar" id="input-bar" role="group" aria-label="Message composer">
+
+    <!-- Left slot: Plus / attach button -->
+    <button
+      type="button"
+      class="bar-btn btn-plus"
+      id="btn-plus"
+      aria-label="Attach file"
+    >
+      <!-- Paperclip SVG -->
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2" stroke-linecap="round"
+           stroke-linejoin="round" aria-hidden="true">
+        <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l8.57-8.57
+                 a4 4 0 015.66 5.66l-8.58 8.57a2 2 0 01-2.83-2.83l8.49-8.48"/>
+      </svg>
+    </button>
+
+    <!-- Center: textarea -->
+    <div class="textarea-wrap">
+      <textarea
+        class="input-textarea"
+        id="composer"
+        placeholder="Type a message…"
+        aria-label="Message"
+        aria-multiline="true"
+        rows="1"
+      ></textarea>
+    </div>
+
+    <!-- Right slot: Submit button -->
+    <button
+      type="button"
+      class="bar-btn btn-submit"
+      id="btn-submit"
+      aria-label="Submit"
+      aria-disabled="true"
+    >
+      <!-- Arrow-right SVG -->
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+           stroke-linejoin="round" aria-hidden="true">
+        <line x1="5" y1="12" x2="19" y2="12"/>
+        <polyline points="12 5 19 12 12 19"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- File badges rendered above the bar (outside bar to avoid layout shift) -->
+  <div class="files-preview" id="files-preview"></div>
+
+  <script>
+    /* ── Constants (must match CSS) ──────────────────────────────── */
+    const LINE_HEIGHT  = 20;   // px
+    const PADDING_TB   = 16;   // textarea top+bottom padding combined
+    const MIN_HEIGHT   = LINE_HEIGHT + PADDING_TB;  // 36px
+    const MAX_HEIGHT   = 200;                        // px
+
+    /* ── Element refs ────────────────────────────────────────────── */
+    const bar        = document.getElementById('input-bar');
+    const textarea   = document.getElementById('composer');
+    const btnPlus    = document.getElementById('btn-plus');
+    const btnSubmit  = document.getElementById('btn-submit');
+    const fileInput  = document.getElementById('file-input');
+    const filesPreview = document.getElementById('files-preview');
+    const logEl      = document.getElementById('log');
+
+    /* ── State ───────────────────────────────────────────────────── */
+    let attachedFiles = [];   // File objects
+
+    /* ── Utilities ───────────────────────────────────────────────── */
+    function log(msg) {
+      const now  = new Date();
+      const ts   = now.toLocaleTimeString('en-US', { hour12: false });
+      const line = document.createElement('p');
+      line.innerHTML = `<span class="ts">${ts}</span>${msg}`;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    /* ── Auto-resize ─────────────────────────────────────────────── */
+    function autoResize() {
+      const prev = parseInt(textarea.style.height, 10) || MIN_HEIGHT;
+
+      // 1. Collapse so scrollHeight re-computes
+      textarea.style.height = 'auto';
+
+      // 2. Clamp
+      const next = Math.min(Math.max(textarea.scrollHeight, MIN_HEIGHT), MAX_HEIGHT);
+
+      // 3. Animate collapse, not expand
+      if (next < prev) {
+        textarea.classList.add('is-shrinking');
+      } else {
+        textarea.classList.remove('is-shrinking');
+      }
+
+      // 4. Apply
+      textarea.style.height = next + 'px';
+      textarea.style.overflowY = next >= MAX_HEIGHT ? 'auto' : 'hidden';
+    }
+
+    /* ── Submit enable/disable ───────────────────────────────────── */
+    function syncSubmitState() {
+      const hasText  = textarea.value.trim().length > 0;
+      const hasFiles = attachedFiles.length > 0;
+      const enabled  = hasText || hasFiles;
+      btnSubmit.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    }
+
+    /* ── Handle textarea input ───────────────────────────────────── */
+    textarea.addEventListener('input', () => {
+      autoResize();
+      syncSubmitState();
+    });
+
+    /* ── Focus state on bar ──────────────────────────────────────── */
+    textarea.addEventListener('focus', () => bar.classList.add('is-focused'));
+    textarea.addEventListener('blur',  () => bar.classList.remove('is-focused'));
+
+    /* ── Keyboard shortcuts ──────────────────────────────────────── */
+    textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        doSubmit();
+      }
+      if (e.key === 'Escape') {
+        clearAll();
+      }
+    });
+
+    /* ── Plus button → file picker ───────────────────────────────── */
+    btnPlus.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', () => {
+      const newFiles = Array.from(fileInput.files);
+      attachedFiles = [...attachedFiles, ...newFiles];
+      renderFileBadges();
+      syncSubmitState();
+      log(`Attached: ${newFiles.map(f => f.name).join(', ')}`);
+      fileInput.value = '';   // reset so same file can be re-selected
+    });
+
+    /* ── Render file badges ──────────────────────────────────────── */
+    function renderFileBadges() {
+      filesPreview.innerHTML = '';
+      attachedFiles.forEach((file, idx) => {
+        const badge = document.createElement('span');
+        badge.className = 'file-badge';
+        badge.innerHTML = `
+          <span>${escHtml(file.name)}</span>
+          <button type="button" aria-label="Remove ${escHtml(file.name)}"
+                  data-idx="${idx}">×</button>
+        `;
+        badge.querySelector('button').addEventListener('click', () => {
+          attachedFiles.splice(idx, 1);
+          renderFileBadges();
+          syncSubmitState();
+        });
+        filesPreview.appendChild(badge);
+      });
+    }
+
+    /* ── Submit ──────────────────────────────────────────────────── */
+    btnSubmit.addEventListener('click', doSubmit);
+
+    function doSubmit() {
+      const isDisabled = btnSubmit.getAttribute('aria-disabled') === 'true';
+      if (isDisabled) return;
+
+      const value = textarea.value.trim();
+      const fileNames = attachedFiles.map(f => f.name);
+
+      log(`Submitted: "${value}"${fileNames.length ? ' + [' + fileNames.join(', ') + ']' : ''}`);
+      clearAll();
+    }
+
+    /* ── Clear / reset ───────────────────────────────────────────── */
+    function clearAll() {
+      textarea.value   = '';
+      attachedFiles    = [];
+      renderFileBadges();
+      autoResize();
+      syncSubmitState();
+    }
+
+    /* ── Escape HTML helper ──────────────────────────────────────── */
+    function escHtml(str) {
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+                .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+    }
+
+    /* ── Init ────────────────────────────────────────────────────── */
+    autoResize();
+    syncSubmitState();
+    textarea.focus();
+  </script>
+</body>
+</html>
